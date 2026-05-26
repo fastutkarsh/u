@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Utkarsh Code Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;1,400&family=Outfit:wght@600;800&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0b0d12;
+    --surface:  #13161f;
+    --surface2: #1b2030;
+    --border:   #252c3b;
+    --accent:   #4f8eff;
+    --accent2:  #00d9a6;
+    --accent3:  #ff5e7a;
+    --js-col:   #f0c040;
+    --text:     #d8dce8;
+    --muted:    #6a738a;
+    --lnum:     #4e5870;   /* bright enough to read easily */
+
+    /* syntax */
+    --s-tag:    #f28779;
+    --s-attr:   #ffb454;
+    --s-str:    #aad094;
+    --s-cmt:    #4e5a6a;
+    --s-prop:   #82aaff;
+    --s-val:    #c3e88d;
+    --s-sel:    #89ddff;
+    --s-kw:     #c792ea;
+    --s-fn:     #7ec8e3;
+    --s-num:    #f78c6c;
+    --s-op:     #89ddff;
+    --s-plain:  #d8dce8;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; }
+  body { display: flex; flex-direction: column; height: 100dvh; }
+
+  /* ── TOOLBAR ── */
+  #toolbar {
+    height: 52px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center;
+    padding: 0 12px; gap: 8px;
+    flex-shrink: 0; z-index: 20;
+  }
+  .logo {
+    font-family: 'Outfit', sans-serif;
+    font-size: 14.5px; font-weight: 800;
+    letter-spacing: -0.3px; flex: 1;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .logo .u { color: var(--accent); }
+  .logo .ce { color: var(--accent2); }
+
+  .tbtn {
+    height: 32px; padding: 0 13px;
+    border-radius: 7px; border: none;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px; font-weight: 500;
+    cursor: pointer; display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; transition: all 0.13s; flex-shrink: 0;
+  }
+  #runBtn {
+    background: var(--accent); color: #fff;
+    box-shadow: 0 2px 12px rgba(79,142,255,0.35);
+  }
+  #runBtn:active { transform: scale(0.94); }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--surface2);
+    color: var(--muted); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.13s; flex-shrink: 0;
+  }
+  .icon-btn:active { background: var(--border); color: var(--text); }
+  .icon-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* ── VIEW SWITCHER (mobile only) ── */
+  #view-tabs {
+    display: flex; background: var(--surface);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .vtab {
+    flex: 1; height: 35px; border: none; background: transparent;
+    color: var(--muted); font-family: 'DM Sans', sans-serif;
+    font-size: 11px; font-weight: 500; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    border-bottom: 2px solid transparent; transition: all 0.13s;
+    text-transform: uppercase; letter-spacing: 0.6px;
+  }
+  .vtab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── LAYOUT ── */
+  #main { flex: 1; display: flex; overflow: hidden; }
+
+  /* ── EDITOR PANEL ── */
+  #editor-panel { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+  /* Language tabs */
+  #code-tabs {
+    display: flex; background: var(--surface);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .ctab {
+    height: 44px; padding: 0 18px; border: none; background: transparent;
+    font-family: 'DM Sans', sans-serif; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; gap: 7px;
+    border-bottom: 2px solid transparent; transition: all 0.13s;
+    white-space: nowrap; flex-shrink: 0;
+    color: var(--muted);  /* inactive = muted grey */
+  }
+  .ctab .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .ctab[data-tab="html"] .dot { background: var(--s-tag); }
+  .ctab[data-tab="css"]  .dot { background: var(--accent); }
+  .ctab[data-tab="js"]   .dot { background: var(--js-col); }
+
+  /* Active tab: white text + coloured underline → easy to read */
+  .ctab[data-tab="html"].active { color: #ffffff; border-bottom-color: var(--s-tag); }
+  .ctab[data-tab="css"].active  { color: #ffffff; border-bottom-color: var(--accent); }
+  .ctab[data-tab="js"].active   { color: #ffffff; border-bottom-color: var(--js-col); }
+
+  /* ── EDITOR CORE ── */
+  #editor-wrapper { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  .code-pane { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .code-pane.active { display: flex; }
+
+  .editor-inner { display: flex; flex: 1; overflow: hidden; }
+
+  .line-nums {
+    width: 44px; background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 13px 0; overflow: hidden;
+    flex-shrink: 0; user-select: none; pointer-events: none;
+  }
+  .line-nums div {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px; line-height: 1.65;
+    color: var(--lnum);   /* clearly visible grey — NOT invisible */
+    text-align: right; padding-right: 9px;
+    height: 20.625px;
+  }
+
+  .editor-scroll { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+
+  /* Highlight layer (behind) */
+  .hl-layer {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: 13px 12px 13px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; line-height: 1.65;
+    white-space: pre-wrap; word-break: break-word;
+    pointer-events: none; overflow: hidden;
+    tab-size: 2; will-change: transform;
+  }
+
+  /* Transparent textarea on top */
+  .code-ta {
+    position: absolute; inset: 0;
+    background: transparent; color: transparent;
+    caret-color: var(--accent2);
+    border: none; outline: none;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; line-height: 1.65;
+    padding: 13px 12px 13px 10px;
+    resize: none; tab-size: 2; z-index: 2;
+    overflow: auto; -webkit-overflow-scrolling: touch;
+  }
+  .code-ta::selection { background: rgba(79,142,255,0.25); }
+
+  /* ── CONSOLE ── */
+  #console-panel {
+    background: var(--surface); border-top: 1px solid var(--border);
+    flex-shrink: 0; transition: height 0.22s ease;
+  }
+  #console-panel.collapsed { height: 31px; }
+  #console-panel.expanded  { height: 150px; }
+  #console-head {
+    height: 31px; display: flex; align-items: center;
+    padding: 0 12px; gap: 7px; cursor: pointer; user-select: none;
+  }
+  #console-label {
+    font-size: 10px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.9px; flex: 1;
+  }
+  #err-badge {
+    font-size: 10px; background: var(--accent3); color: #fff;
+    border-radius: 10px; padding: 1px 6px; display: none;
+  }
+  #err-badge.show { display: inline-block; }
+  #console-out {
+    height: calc(100% - 31px); overflow-y: auto; padding: 4px 12px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.6;
+  }
+  .clog { padding: 2px 0; display: flex; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .clog .cpfx { flex-shrink: 0; }
+  .clog.log  .cpfx,.clog.log  .cval { color: var(--text); }
+  .clog.log  .cpfx { color: var(--muted); }
+  .clog.err  .cpfx,.clog.err  .cval { color: var(--accent3); }
+  .clog.warn .cpfx,.clog.warn .cval { color: var(--js-col); }
+  .clog.info .cpfx,.clog.info .cval { color: var(--accent2); }
+
+  /* ── PREVIEW PANEL ── */
+  #preview-panel { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+  #preview-panel.active { display: flex; }
+  #prev-bar {
+    height: 40px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 12px; gap: 8px; flex-shrink: 0;
+  }
+  .tlights { display: flex; gap: 5px; }
+  .tl { width: 10px; height: 10px; border-radius: 50%; }
+  .tl.r{background:#ff5f57;}.tl.y{background:#febc2e;}.tl.g{background:#28c840;}
+  #prev-label {
+    flex: 1; font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #preview-frame { flex: 1; border: none; background: #fff; }
+
+  /* ── SYMBOL BAR (above keyboard) ── */
+  #sym-bar {
+    position: fixed; left: 0; right: 0; bottom: -60px;
+    height: 40px; background: var(--surface2);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center;
+    overflow-x: auto; scrollbar-width: none;
+    gap: 3px; padding: 0 8px; z-index: 60;
+    transition: bottom 0.12s cubic-bezier(0.25, 0.8, 0.25, 1);
+  }
+  #sym-bar::-webkit-scrollbar { display: none; }
+  #sym-bar.visible { bottom: 0; }
+
+  .sbtn {
+    height: 27px; min-width: 30px; padding: 0 8px;
+    border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface); color: #cdd4e4;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.1s; -webkit-tap-highlight-color: transparent;
+  }
+  .sbtn:active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ssep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; margin: 0 2px; }
+
+  /* ── TOAST ── */
+  #toast {
+    position: fixed; bottom: 56px; left: 50%;
+    transform: translateX(-50%) translateY(40px); opacity: 0;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-size: 13px; padding: 9px 18px;
+    border-radius: 100px; z-index: 200;
+    transition: transform 0.2s ease, opacity 0.2s;
+    white-space: nowrap; pointer-events: none;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* ── DESKTOP ── */
+  @media (min-width: 720px) {
+    #view-tabs { display: none; }
+    #main { flex-direction: row; }
+    #editor-panel  { flex: 1; border-right: 1px solid var(--border); display: flex !important; }
+    #preview-panel { flex: 1; display: flex !important; }
+  }
+
+  /* scrollbars */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* Syntax token classes */
+  .t-tag  { color: var(--s-tag); }
+  .t-attr { color: var(--s-attr); }
+  .t-str  { color: var(--s-str); }
+  .t-cmt  { color: var(--s-cmt); font-style: italic; }
+  .t-prop { color: var(--s-prop); }
+  .t-val  { color: var(--s-val); }
+  .t-sel  { color: var(--s-sel); }
+  .t-kw   { color: var(--s-kw); }
+  .t-fn   { color: var(--s-fn); }
+  .t-num  { color: var(--s-num); }
+  .t-op   { color: var(--s-op); }
+  .t-pl   { color: var(--s-plain); }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="logo"><span class="u">Utkarsh</span> <span class="ce">Code Editor</span></span>
+  <button class="icon-btn active" id="toggleSymBtn" title="Toggle Symbol Bar">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
+      <line x1="6" y1="8" x2="6" y2="8"/>
+      <line x1="10" y1="8" x2="10" y2="8"/>
+      <line x1="14" y1="8" x2="14" y2="8"/>
+      <line x1="18" y1="8" x2="18" y2="8"/>
+      <line x1="6" y1="12" x2="6" y2="12"/>
+      <line x1="18" y1="12" x2="18" y2="12"/>
+      <line x1="7" y1="16" x2="17" y2="16"/>
+    </svg>
+  </button>
+  <button class="icon-btn" id="clearBtn" title="Clear all">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+    </svg>
+  </button>
+  <button class="tbtn" id="runBtn">
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    Run
+  </button>
+</div>
+
+<div id="view-tabs">
+  <button class="vtab active" data-view="editor">✦ Editor</button>
+  <button class="vtab" data-view="preview">◈ Preview</button>
+</div>
+
+<div id="main">
+
+  <div id="editor-panel">
+    <div id="code-tabs">
+      <button class="ctab active" data-tab="html"><span class="dot"></span>HTML</button>
+      <button class="ctab"        data-tab="css"><span class="dot"></span>CSS</button>
+      <button class="ctab"        data-tab="js"><span class="dot"></span>JS</button>
+    </div>
+
+    <div id="editor-wrapper">
+      <div class="code-pane active" id="pane-html">
+        <div class="editor-inner">
+          <div class="line-nums" id="ln-html"></div>
+          <div class="editor-scroll">
+            <pre class="hl-layer" id="hl-html" aria-hidden="true"></pre>
+            <textarea class="code-ta" id="ta-html" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder=""></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="code-pane" id="pane-css">
+        <div class="editor-inner">
+          <div class="line-nums" id="ln-css"></div>
+          <div class="editor-scroll">
+            <pre class="hl-layer" id="hl-css" aria-hidden="true"></pre>
+            <textarea class="code-ta" id="ta-css" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="/* Write CSS here */"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="code-pane" id="pane-js">
+        <div class="editor-inner">
+          <div class="line-nums" id="ln-js"></div>
+          <div class="editor-scroll">
+            <pre class="hl-layer" id="hl-js" aria-hidden="true"></pre>
+            <textarea class="code-ta" id="ta-js" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="// Write JavaScript here"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="console-panel" class="collapsed">
+      <div id="console-head">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <span id="console-label">Console</span>
+        <span id="err-badge">0</span>
+        <svg id="con-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.5" style="transition:transform .2s"><polyline points="18 15 12 9 6 15"/></svg>
+      </div>
+      <div id="console-out"></div>
+    </div>
+  </div>
+
+  <div id="preview-panel">
+    <div id="prev-bar">
+      <div class="tlights">
+        <div class="tl r"></div><div class="tl y"></div><div class="tl g"></div>
+      </div>
+      <span id="prev-label">preview://utkarsh-code-editor</span>
+      <button class="icon-btn" id="reloadBtn" title="Re-run">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      </button>
+    </div>
+    <iframe id="preview-frame" sandbox="allow-scripts allow-modals"></iframe>
+  </div>
+</div>
+
+<div id="sym-bar">
+  <button class="sbtn" data-s="<">&lt;</button>
+  <button class="sbtn" data-s=">">&gt;</button>
+  <button class="sbtn" data-s="/">/</button>
+  <button class="sbtn" data-s="=">=</button>
+  <button class="sbtn" data-s='"'>"</button>
+  <button class="sbtn" data-s="'">'</button>
+  <div class="ssep"></div>
+  <button class="sbtn" data-s=":"  >:</button>
+  <button class="sbtn" data-s=";"  >;</button>
+  <button class="sbtn" data-s="{"  >{</button>
+  <button class="sbtn" data-s="}"  >}</button>
+  <button class="sbtn" data-s="("  >(</button>
+  <button class="sbtn" data-s=")"  >)</button>
+  <button class="sbtn" data-s="["  >[</button>
+  <button class="sbtn" data-s="]"  >]</button>
+  <div class="ssep"></div>
+  <button class="sbtn" data-s="."  >.</button>
+  <button class="sbtn" data-s=","  >,</button>
+  <button class="sbtn" data-s="#"  >#</button>
+  <button class="sbtn" data-s="!"  >!</button>
+  <button class="sbtn" data-s="%"  >%</button>
+  <button class="sbtn" data-s="*"  >*</button>
+  <button class="sbtn" data-s="+"  >+</button>
+  <button class="sbtn" data-s="-"  >-</button>
+  <button class="sbtn" data-s="@"  >@</button>
+  <button class="sbtn" data-s="`"  >`</button>
+  <button class="sbtn" data-s="|"  >|</button>
+  <button class="sbtn" data-s="&" data-raw="&">&amp;</button>
+  <button class="sbtn" data-s="?"  >?</button>
+  <button class="sbtn" data-s="^"  >^</button>
+  <button class="sbtn" data-s="~"  >~</button>
+  <button class="sbtn" data-s="\"  >\</button>
+  <button class="sbtn" data-s="_"  >_</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SYNTAX HIGHLIGHTING
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ── HTML highlighter ── */
+function hlHTML(raw) {
+  const code = esc(raw);
+  return code.replace(
+    /(&lt;!--[\s\S]*?--&gt;)|(&lt;\/?)([\w-]+)([\s\S]*?)(\/?&gt;)/g,
+    (m, comment, open, tag, attrs, close) => {
+      if (comment) return `<span class="t-cmt">${comment}</span>`;
+      const hAttrs = attrs.replace(
+        /([\w:_-]+)(\s*=\s*)(&quot;[^&]*&quot;|'[^']*'|[\w-]+)/g,
+        (_, a, eq, v) => `<span class="t-attr">${a}</span>${esc(eq)}<span class="t-str">${v}</span>`
+      );
+      return `${open}<span class="t-tag">${tag}</span>${hAttrs}${close}`;
+    }
+  );
+}
+
+/* ── CSS highlighter ── */
+function hlCSS(raw) {
+  const out = [];
+  let i = 0;
+  function push(cls, txt) { out.push(cls ? `<span class="t-${cls}">${esc(txt)}</span>` : esc(txt)); }
+  function depth() {
+    const before = raw.slice(0, i);
+    return (before.match(/\{/g)||[]).length - (before.match(/\}/g)||[]).length;
+  }
+  while (i < raw.length) {
+    // comment
+    if (raw.startsWith('/*', i)) {
+      const e = raw.indexOf('*/', i+2); const end = e===-1 ? raw.length : e+2;
+      push('cmt', raw.slice(i, end)); i = end; continue;
+    }
+    // @-rule
+    if (raw[i]==='@') {
+      const m = raw.slice(i).match(/^@[\w-]+/);
+      if (m) { push('kw', m[0]); i += m[0].length; continue; }
+    }
+    // string
+    if (raw[i]==='"'||raw[i]==="'") {
+      const q=raw[i]; let j=i+1;
+      while(j<raw.length&&raw[j]!==q){if(raw[j]==='\\')j++;j++;}
+      push('str', raw.slice(i,j+1)); i=j+1; continue;
+    }
+    // hex color
+    if (raw[i]==='#') {
+      const m = raw.slice(i).match(/^#[0-9a-fA-F]{3,8}(?=[;\s,)\}]|$)/);
+      if (m) { push('num', m[0]); i+=m[0].length; continue; }
+    }
+    // number + unit
+    if (/\d/.test(raw[i]) || (raw[i]==='-'&&/\d/.test(raw[i+1]||''))) {
+      const m = raw.slice(i).match(/^-?\d*\.?\d+(px|em|rem|vh|vw|vmin|vmax|%|s|ms|deg|fr|ch|ex)?/);
+      if (m) { push('num', m[0]); i+=m[0].length; continue; }
+    }
+    // word
+    if (/[a-zA-Z_-]/.test(raw[i])) {
+      const m = raw.slice(i).match(/^-?[a-zA-Z_][\w-]*/)[0];
+      const d = depth();
+      if (d > 0) {
+        // inside rule: property or value
+        const after = raw.slice(i+m.length).trimStart();
+        if (after[0]===':' && !/^:[\s\S]*\{/.test(after)) { push('prop', m); }
+        else { push('val', m); }
+      } else {
+        push('sel', m);
+      }
+      i += m.length; continue;
+    }
+    // pseudo / combinator
+    if (raw[i]===':'||raw[i]==='>'||raw[i]==='+'||raw[i]==='~') {
+      push('op', raw[i]); i++; continue;
+    }
+    push(null, raw[i]); i++;
+  }
+  return out.join('');
+}
+
+/* ── JS highlighter ── */
+function hlJS(raw) {
+  const KW = new Set(['break','case','catch','class','const','continue','debugger','default',
+    'delete','do','else','export','extends','finally','for','function','if','import',
+    'in','instanceof','let','new','of','return','static','super','switch','throw',
+    'try','typeof','var','void','while','with','yield','async','await','from',
+    'null','undefined','true','false','this','NaN','Infinity']);
+  const out = [];
+  let i = 0;
+  function push(cls,txt){ out.push(cls?`<span class="t-${cls}">${esc(txt)}</span>`:esc(txt)); }
+  while(i < raw.length){
+    if(raw.startsWith('//',i)){
+      const e=raw.indexOf('\n',i); const end=e===-1?raw.length:e;
+      push('cmt',raw.slice(i,end)); i=end; continue;
+    }
+    if(raw.startsWith('/*',i)){
+      const e=raw.indexOf('*/',i+2); const end=e===-1?raw.length:e+2;
+      push('cmt',raw.slice(i,end)); i=end; continue;
+    }
+    if(raw[i]==='`'){
+      let j=i+1;
+      while(j<raw.length&&raw[j]!=='`'){if(raw[j]==='\\')j++;j++;}
+      push('str',raw.slice(i,j+1)); i=j+1; continue;
+    }
+    if(raw[i]==='"'||raw[i]==="'"){
+      const q=raw[i]; let j=i+1;
+      while(j<raw.length&&raw[j]!==q&&raw[j]!=='\n'){if(raw[j]==='\\')j++;j++;}
+      push('str',raw.slice(i,j+1)); i=j+1; continue;
+    }
+    if(/\d/.test(raw[i])||(raw[i]==='.'&&/\d/.test(raw[i+1]||''))){
+      const m=raw.slice(i).match(/^(0x[\da-fA-F]+|0b[01]+|0o[0-7]+|\d*\.?\d+([eE][+-]?\d+)?n?)/);
+      if(m){push('num',m[0]);i+=m[0].length;continue;}
+    }
+    if(/[a-zA-Z_$]/.test(raw[i])){
+      const m=raw.slice(i).match(/^[a-zA-Z_$][\w$]*/)[0];
+      if(KW.has(m)){push('kw',m);}
+      else{
+        const after=raw.slice(i+m.length).replace(/\s*/,'');
+        push(after[0]==='('?'fn':'pl',m);
+      }
+      i+=m.length; continue;
+    }
+    const op=raw.slice(i).match(/^(===|!==|=>|&&|\|\||>=|<=|<<|>>|\+\+|--|[+\-*/%=<>!&|^~?])/);
+    if(op){push('op',op[0]);i+=op[0].length;continue;}
+    push(null,raw[i]); i++;
+  }
+  return out.join('');
+}
+
+function highlight(lang, code) {
+  if (!code) return '';
+  if (lang==='html') return hlHTML(code);
+  if (lang==='css')  return hlCSS(code);
+  if (lang==='js')   return hlJS(code);
+  return esc(code);
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  STATE
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+const LANGS = ['html','css','js'];
+let activeTab = 'html';
+let consoleOpen = false;
+let errCount = 0;
+let symbolBarEnabled = localStorage.getItem('uce2_sym_enabled') !== 'false';
+
+const ta = {}, hl = {}, ln = {};
+LANGS.forEach(k => {
+  ta[k] = document.getElementById('ta-'+k);
+  hl[k] = document.getElementById('hl-'+k);
+  ln[k] = document.getElementById('ln-'+k);
+});
+const frame = document.getElementById('preview-frame');
+const symBar = document.getElementById('sym-bar');
+const toggleSymBtn = document.getElementById('toggleSymBtn');
+
+function init() {
+  LANGS.forEach(k => {
+    const saved = localStorage.getItem('uce2_'+k);
+    ta[k].value = (saved !== null) ? saved : '';
+    rehighlight(k);
+    updateLines(k);
+  });
+  
+  // Set initial visual toggle state
+  if (!symbolBarEnabled) {
+    toggleSymBtn.classList.remove('active');
+  }
+}
+
+function rehighlight(lang) {
+  hl[lang].innerHTML = highlight(lang, ta[lang].value) + '\n';
+}
+
+function updateLines(lang) {
+  const n = ta[lang].value.split('\n').length;
+  let h=''; for(let i=1;i<=n;i++) h+=`<div>${i}</div>`;
+  ln[lang].innerHTML = h;
+}
+
+function save() { LANGS.forEach(k => localStorage.setItem('uce2_'+k, ta[k].value)); }
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  TEXTAREA INTERACTION
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+LANGS.forEach(k => {
+  const t = ta[k];
+
+  t.addEventListener('input', () => { rehighlight(k); updateLines(k); save(); });
+
+  t.addEventListener('scroll', () => {
+    hl[k].style.transform = `translateY(-${t.scrollTop}px) translateX(-${t.scrollLeft}px)`;
+    ln[k].scrollTop = t.scrollTop;
+  });
+
+  t.addEventListener('keydown', e => {
+    if ((e.ctrlKey||e.metaKey) && e.key==='Enter') { e.preventDefault(); run(); return; }
+
+    if (e.key==='Tab') {
+      e.preventDefault(); insertAt(t,'  '); rehighlight(k); updateLines(k); save(); return;
+    }
+
+    if (e.key==='Enter') {
+      e.preventDefault();
+      const s = t.selectionStart;
+      const lines = t.value.slice(0,s).split('\n');
+      const cur = lines[lines.length-1];
+      const indent = cur.match(/^(\s*)/)[1];
+      const extra = cur.trimEnd().slice(-1) === '{' || cur.trimEnd().slice(-1) === '(' ? '  ' : '';
+      insertAt(t, '\n'+indent+extra);
+      rehighlight(k); updateLines(k); save(); return;
+    }
+
+    // auto-close on desktop (skip on mobile to avoid annoyance)
+    if (window.innerWidth >= 720) {
+      const pairs={'(':')','{':'}','[':']'};
+      if (pairs[e.key]) {
+        const s=t.selectionStart, end=t.selectionEnd;
+        if (s!==end) {
+          e.preventDefault();
+          const sel=t.value.slice(s,end);
+          t.value=t.value.slice(0,s)+e.key+sel+pairs[e.key]+t.value.slice(end);
+          t.selectionStart=s+1; t.selectionEnd=end+1;
+          rehighlight(k); updateLines(k); save();
+        }
+      }
+    }
+  });
+});
+
+function insertAt(ta, text) {
+  const s=ta.selectionStart, e=ta.selectionEnd;
+  ta.value=ta.value.slice(0,s)+text+ta.value.slice(e);
+  ta.selectionStart=ta.selectionEnd=s+text.length;
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  RUN
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+function run() {
+  clearConsole();
+  const doc = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>${ta.css.value}</style>
+</head>
+<body>
+${ta.html.value}
+<script>
+(function(){
+  function wrap(type,orig){
+    return function(){
+      const args=Array.from(arguments).map(x=>{try{return typeof x==='object'?JSON.stringify(x,null,2):String(x);}catch(e){return String(x);}});
+      window.parent.postMessage({_uce:true,kind:type,msg:args.join(' ')},'*');
+      orig.apply(console,arguments);
+    };
+  }
+  console.log  =wrap('log',  console.log);
+  console.error=wrap('error',console.error);
+  console.warn =wrap('warn', console.warn);
+  console.info =wrap('info', console.info);
+  window.onerror=function(m,s,l){
+    window.parent.postMessage({_uce:true,kind:'error',msg:m+' (line '+l+')'},'*');
+    return false;
+  };
+})();
+<\/script>
+<script>${ta.js.value}<\/script>
+</body>
+</html>`;
+
+  frame.srcdoc = doc;
+  if (window.innerWidth < 720) switchView('preview');
+  showToast('▶ Running');
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  CONSOLE
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+window.addEventListener('message', e => {
+  if (e.data?._uce) addLog(e.data.kind, e.data.msg);
+});
+
+function addLog(kind, msg) {
+  const out = document.getElementById('console-out');
+  const d = document.createElement('div');
+  d.className = 'clog ' + kind;
+  const pfx = {log:'›',error:'✕',warn:'⚠',info:'ℹ'}[kind]||'›';
+  d.innerHTML = `<span class="cpfx">${pfx}</span><span class="cval">${esc(msg)}</span>`;
+  out.appendChild(d);
+  out.scrollTop = out.scrollHeight;
+  if (kind==='error') {
+    errCount++;
+    const b=document.getElementById('err-badge');
+    b.textContent=errCount; b.classList.add('show');
+    if(!consoleOpen) toggleConsole(true);
+  }
+}
+
+function clearConsole() {
+  document.getElementById('console-out').innerHTML='';
+  errCount=0;
+  const b=document.getElementById('err-badge');
+  b.textContent='0'; b.classList.remove('show');
+}
+
+document.getElementById('console-head').addEventListener('click', ()=>toggleConsole());
+function toggleConsole(force) {
+  consoleOpen = force!==undefined ? force : !consoleOpen;
+  document.getElementById('console-panel').className = consoleOpen ? 'expanded' : 'collapsed';
+  document.getElementById('con-chev').style.transform = consoleOpen ? 'rotate(180deg)' : '';
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  LANGUAGE TABS
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+document.querySelectorAll('.ctab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.ctab').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.code-pane').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    activeTab = btn.dataset.tab;
+    document.getElementById('pane-'+activeTab).classList.add('active');
+    ta[activeTab].focus();
+  });
+});
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  MOBILE VIEW SWITCH
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+document.querySelectorAll('.vtab').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view)));
+function switchView(v) {
+  document.querySelectorAll('.vtab').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+  if (window.innerWidth < 720) {
+    const ep=document.getElementById('editor-panel');
+    const pp=document.getElementById('preview-panel');
+    ep.style.display = v==='editor' ? 'flex' : 'none';
+    pp.style.display = v==='preview' ? 'flex' : 'none';
+    pp.classList.toggle('active', v==='preview');
+  }
+}
+
+// Buttons
+document.getElementById('runBtn').addEventListener('click', run);
+document.getElementById('reloadBtn').addEventListener('click', run);
+document.getElementById('clearBtn').addEventListener('click', ()=>{
+  if(!confirm('Clear all code in all three tabs?')) return;
+  LANGS.forEach(k=>{ta[k].value='';rehighlight(k);updateLines(k);});
+  save(); showToast('Cleared');
+});
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SYMBOL BAR TACTICS & VISUAL VIEWPORT OVERRIDE
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+function evaluateSymbolBarVisibility() {
+  if (!symbolBarEnabled || window.innerWidth >= 720) {
+    symBar.classList.remove('visible');
+    symBar.style.bottom = '-60px';
+    return;
+  }
+
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const gap = window.innerHeight - vv.height - vv.offsetTop;
+    if (gap > 100) {
+      symBar.style.bottom = gap + 'px';
+      symBar.classList.add('visible');
+    } else {
+      symBar.classList.remove('visible');
+      symBar.style.bottom = '-60px';
+    }
+  }
+}
+
+toggleSymBtn.addEventListener('click', () => {
+  symbolBarEnabled = !symbolBarEnabled;
+  localStorage.setItem('uce2_sym_enabled', symbolBarEnabled);
+  toggleSymBtn.classList.toggle('active', symbolBarEnabled);
+  
+  if (symbolBarEnabled) {
+    showToast('Symbol bar: ON');
+    // If an editor tab is already focused, check height gaps immediately
+    if (document.activeElement && document.activeElement.classList.contains('code-ta')) {
+      evaluateSymbolBarVisibility();
+    }
+  } else {
+    showToast('Symbol bar: OFF');
+    evaluateSymbolBarVisibility();
+  }
+});
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', evaluateSymbolBarVisibility);
+  window.visualViewport.addEventListener('scroll', evaluateSymbolBarVisibility);
+} else {
+  // Fallback for older browsers
+  LANGS.forEach(k => {
+    ta[k].addEventListener('focus', () => {
+      if (!symbolBarEnabled) return;
+      setTimeout(() => { 
+        if(symbolBarEnabled) { symBar.style.bottom='0'; symBar.classList.add('visible'); }
+      }, 350);
+    });
+    ta[k].addEventListener('blur', () => {
+      setTimeout(() => { evaluateSymbolBarVisibility(); }, 250);
+    });
+  });
+}
+
+document.querySelectorAll('.sbtn').forEach(btn => {
+  btn.addEventListener('mousedown', e => e.preventDefault()); // keep focus on textarea
+  btn.addEventListener('click', () => {
+    const sym = btn.dataset.raw || btn.dataset.s;
+    const t = ta[activeTab];
+    t.focus();
+    const ok = document.execCommand('insertText', false, sym);
+    if (!ok) { insertAt(t, sym); }
+    rehighlight(activeTab);
+    updateLines(activeTab);
+    save();
+  });
+});
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  TOAST
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), 1700);
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+init();
+if (window.innerWidth < 720) {
+  document.getElementById('preview-panel').style.display = 'none';
+}
+</script>
+</body>
+</html>
